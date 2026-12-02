@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parametric 2D/3D CAD Studio — Splined Machined Shaft</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 for WebGL2 PBR Metallic CAD Rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #FDF6D8;
+      --bg-panel: #F6ECC2;
+      --bg-toolbar: #EFE2AE;
+      --ink-primary: #14181F;
+      --ink-secondary: #434B59;
+      --ink-dim: #111827;
+      --accent: #B45309;
+      --border-color: rgba(20, 24, 31, 0.16);
+      --grid-color: rgba(20, 24, 31, 0.06);
+    }
+
+    body.theme-blue {
+      --bg-canvas: #0E3A68;
+      --bg-panel: #0B2E54;
+      --bg-toolbar: #082341;
+      --ink-primary: #F8FAFC;
+      --ink-secondary: #BAE6FD;
+      --ink-dim: #E0F2FE;
+      --accent: #38BDF8;
+      --border-color: rgba(186, 230, 253, 0.22);
+      --grid-color: rgba(186, 230, 253, 0.09);
+    }
+
+    body.theme-dark {
+      --bg-canvas: #0A0D12;
+      --bg-panel: #11161F;
+      --bg-toolbar: #161C27;
+      --ink-primary: #F3F4F6;
+      --ink-secondary: #9CA3AF;
+      --ink-dim: #60A5FA;
+      --accent: #3B82F6;
+      --border-color: rgba(255, 255, 255, 0.14);
+      --grid-color: rgba(255, 255, 255, 0.05);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      transition: background-color 0.25s ease, color 0.25s ease;
+      overflow-x: hidden;
+    }
+
+    .mono {
+      font-family: 'IBM Plex Mono', monospace;
+    }
+
+    .cad-grid-bg {
+      background-color: var(--bg-canvas);
+      background-image:
+        linear-gradient(to right, var(--grid-color) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-color) 1px, transparent 1px);
+      background-size: 24px 24px;
+      transition: background-color 0.25s ease;
+    }
+
+    .dim-clickable {
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .dim-clickable:hover text {
+      fill: var(--accent) !important;
+      font-weight: 600;
+    }
+    .dim-clickable:hover rect.dim-hit {
+      fill: var(--accent);
+      fill-opacity: 0.12;
+    }
+
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      opacity: 1;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(128, 128, 128, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col select-none">
+
+  <!-- TOP CAD WORKSTATION TOOLBAR -->
+  <header style="background-color: var(--bg-toolbar); border-color: var(--border-color);" class="border-b px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 z-20 shadow-sm">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs mono border" style="border-color: var(--border-color); background: var(--bg-panel);">
+        CAD
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-bold tracking-tight">Parametric Splined Shaft CAD</h1>
+          <span class="hidden md:inline-block text-[11px] mono px-2 py-0.5 rounded-full border" style="border-color: var(--border-color); color: var(--ink-secondary);">ISO 128 / ASME Y14.5</span>
+        </div>
+        <p class="text-[11px]" style="color: var(--ink-secondary);">Click any dimension on the 2D blueprint or edit parameters below</p>
+      </div>
+    </div>
+
+    <!-- EXACT REQUESTED TOOLBAR BUTTONS -->
+    <div class="flex flex-wrap items-center gap-2">
+      <!-- 1. Export DXF Button -->
+      <button id="btn-export-dxf" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition active:scale-95 cursor-pointer" style="background-color: var(--ink-primary); color: var(--bg-canvas);">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+        </svg>
+        <span>Export DXF</span>
+      </button>
+
+      <!-- 2. Show / Hide Dimensions Button -->
+      <button id="btn-toggle-dims" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 border shadow-sm transition active:scale-95 cursor-pointer" style="background-color: var(--bg-panel); border-color: var(--border-color); color: var(--ink-primary);">
+        <svg id="icon-eye-open" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+        </svg>
+        <svg id="icon-eye-closed" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
+        </svg>
+        <span id="lbl-toggle-dims">Hide Dimensions</span>
+      </button>
+
+      <!-- 3. Single Background Cycle Button: Pastel Yellow -> Blue -> Dark Black -->
+      <button id="btn-cycle-bg" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-2 border shadow-sm transition active:scale-95 cursor-pointer" style="background-color: var(--bg-panel); border-color: var(--border-color); color: var(--ink-primary);">
+        <span id="bg-swatch" class="w-3.5 h-3.5 rounded-full border border-black/30 inline-block" style="background-color: #FDF6D8;"></span>
+        <span id="lbl-cycle-bg">BG: Pastel Yellow</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN SPLIT WORKSPACE: 2D PARAMETRIC DRAWING (LEFT) + 3D WEBGL2 VIEWPORT (RIGHT) -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- LEFT PANEL: 2D PARAMETRIC CAD SHEET -->
+    <section class="w-full lg:w-[60%] flex flex-col border-b lg:border-b-0 lg:border-r relative" style="border-color: var(--border-color);">
+      <!-- Sheet Status Strip -->
+      <div class="px-4 py-1.5 flex items-center justify-between text-[11px] mono border-b" style="background-color: var(--bg-panel); border-color: var(--border-color); color: var(--ink-secondary);">
+        <div class="flex items-center gap-3">
+          <span>VIEW: FRONT ORTHOGRAPHIC SECTION</span>
+          <span class="hidden sm:inline">|</span>
+          <span class="hidden sm:inline">UNITS: MM</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-reset-params" class="underline hover:opacity-80 cursor-pointer font-medium" style="color: var(--ink-primary);">Reset Defaults</button>
+        </div>
+      </div>
+
+      <!-- Interactive 2D SVG Drawing Viewport -->
+      <div id="cad-2d-container" class="flex-1 cad-grid-bg relative flex items-center justify-center min-h-[340px] sm:min-h-[420px] p-2 sm:p-4 overflow-hidden">
+        <svg id="cad-svg" class="w-full h-full max-h-[540px]" viewBox="0 0 920 440" preserveAspectRatio="xMidYMid meet"></svg>
+
+        <!-- Floating Inline Dimension Editor Popover -->
+        <div id="inline-editor" class="hidden absolute z-30 rounded-xl shadow-xl border p-2.5 flex items-center gap-2" style="background-color: var(--bg-toolbar); border-color: var(--border-color);">
+          <label id="inline-editor-label" class="text-xs font-semibold mono whitespace-nowrap"></label>
+          <input id="inline-editor-input" type="number" step="0.1" class="w-24 px-2 py-1 rounded-lg text-xs mono font-semibold border outline-none" style="background-color: var(--bg-canvas); color: var(--ink-primary); border-color: var(--border-color);" />
+          <button id="inline-editor-ok" class="px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer" style="background-color: var(--ink-primary); color: var(--bg-canvas);">Apply</button>
+        </div>
+
+        <!-- Title Block Stamp (Bottom-Right of 2D Sheet) -->
+        <div class="hidden sm:block absolute bottom-3 right-3 border rounded-lg px-3 py-1.5 text-[10px] mono pointer-events-none opacity-85" style="background-color: var(--bg-panel); border-color: var(--border-color);">
+          <div class="font-semibold">PART: SPLINED DRIVE SHAFT</div>
+          <div>MATL: AISI 4140 ALLOY STEEL | SCALE 1.5:1</div>
+        </div>
+      </div>
+
+      <!-- ALL LABELLED PARAMETERS EDITOR BAR -->
+      <div class="border-t p-3 max-h-[235px] overflow-y-auto" style="background-color: var(--bg-panel); border-color: var(--border-color);">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold uppercase tracking-wider" style="color: var(--ink-secondary);">Editable Labelled Dimensions (mm)</span>
+          <span class="text-[11px] mono" style="color: var(--ink-secondary);">Live 2D + 3D Sync</span>
+        </div>
+        <div id="params-grid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-2">
+          <!-- Populated dynamically via JS for every labelled dimension -->
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT SIDE PANEL: 3D WEBGL2 PBR VISUALIZATION -->
+    <aside class="w-full lg:w-[40%] flex flex-col relative min-h-[380px] lg:min-h-0">
+      <!-- 3D Header Strip -->
+      <div class="px-4 py-1.5 flex items-center justify-between text-[11px] mono border-b z-10" style="background-color: var(--bg-panel); border-color: var(--border-color); color: var(--ink-secondary);">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse"></span>
+          <span id="renderer-badge">WEBGL2 PBR SOLID VIEW</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-toggle-spin" class="px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer transition" style="border-color: var(--border-color); color: var(--ink-primary); background: var(--bg-toolbar);">
+            Auto-Spin: ON
+          </button>
+          <button id="btn-reset-cam" class="px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer transition" style="border-color: var(--border-color); color: var(--ink-primary); background: var(--bg-toolbar);">
+            Reset 360°
+          </button>
+        </div>
+      </div>
+
+      <!-- 3D Canvas Container -->
+      <div id="three-container" class="flex-1 relative w-full h-full min-h-[340px] cursor-grab active:cursor-grabbing overflow-hidden">
+        <!-- Bottom Hint Overlay -->
+        <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between text-[11px] mono pointer-events-none px-3 py-1.5 rounded-lg border backdrop-blur-sm" style="background-color: rgba(128,128,128,0.12); border-color: var(--border-color); color: var(--ink-primary);">
+          <span>360° Drag to Orbit · Scroll to Zoom</span>
+          <span id="live-mass-readout">EST. MASS: 0.68 kg</span>
+        </div>
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-semibold shadow-lg opacity-0 pointer-events-none transition-opacity duration-200" style="background-color: var(--ink-primary); color: var(--bg-canvas);">
+    DXF Exported Successfully
+  </div>
+
+  <script>
+    /*************************************************************************
+     * 1. PARAMETRIC ENGINEERING STATE (MATCHING EVERY LABELLED DIMENSION)
+     *************************************************************************/
+    const DEFAULT_PARAMS = {
+      dFlange: 45,        // Ø45 outer flange & spline reference envelope
+      dSpline: 30,        // Ø30 splined section outer diameter
+      dShaft: 30,         // Ø30 main cylindrical journal diameter
+      lSpline: 27,        // 27±0.2 splined head length
+      lNeck1: 10,         // 10 relief step length after spline
+      lStep2: 12,         // 12 intermediate shoulder length
+      lTaper: 3,          // 3 conical transition length up to Ø45
+      lFlange: 5,         // 5 Ø45 collar flange length
+      lShaft: 53,         // 53 main shaft journal length
+      lUndercut: 2,       // 2 thread relief / R5 fillet neck length
+      lThread: 16,        // 16 M20x1.5 threaded end length
+      lTotal: 120,        // 120±1 overall dimension label
+      lKeyway: 25,        // 25±0.02 keyway slot length
+      rFillet: 5,         // R5 top & bottom fillet radius callout
+      mThreadDia: 20,     // M20x1.5 nominal thread diameter
+      mThreadPitch: 1.5   // M20x1.5 thread pitch
+    };
+
+    const PARAM_META = [
+      { key: 'dFlange',      label: 'Ø45 Flange',      tol: '',       min: 34, max: 65, step: 0.5 },
+      { key: 'dSpline',      label: 'Ø30 Spline',      tol: '',       min: 18, max: 42, step: 0.5 },
+      { key: 'dShaft',       label: 'Ø30 Shaft',       tol: '',       min: 18, max: 42, step: 0.5 },
+      { key: 'lSpline',      label: 'Spline L (27)',   tol: '±0.2',   min: 10, max: 60, step: 0.5 },
+      { key: 'lNeck1',       label: 'Step 1 (10)',     tol: '',       min: 3,  max: 30, step: 0.5 },
+      { key: 'lStep2',       label: 'Step 2 (12)',     tol: '',       min: 4,  max: 35, step: 0.5 },
+      { key: 'lTaper',       label: 'Taper (3)',       tol: '',       min: 1,  max: 15, step: 0.5 },
+      { key: 'lFlange',      label: 'Flange W (5)',    tol: '',       min: 2,  max: 20, step: 0.5 },
+      { key: 'lShaft',       label: 'Shaft L (53)',    tol: '',       min: 25, max: 110, step: 1 },
+      { key: 'lUndercut',    label: 'Relief (2)',      tol: '',       min: 1,  max: 10, step: 0.5 },
+      { key: 'lThread',      label: 'Thread L (16)',   tol: '',       min: 6,  max: 40, step: 0.5 },
+      { key: 'lTotal',       label: 'Total L (120)',   tol: '±1',     min: 60, max: 250, step: 1 },
+      { key: 'lKeyway',      label: 'Keyway (25)',     tol: '±0.02',  min: 8,  max: 48, step: 0.5 },
+      { key: 'rFillet',      label: 'Fillet R (5)',    tol: '',       min: 1,  max: 12, step: 0.5 },
+      { key: 'mThreadDia',   label: 'Thread M (20)',   tol: '',       min: 10, max: 30, step: 1 },
+      { key: 'mThreadPitch', label: 'Pitch (1.5)',     tol: '',       min: 0.5, max: 3, step: 0.25 }
+    ];
+
+    let params = { ...DEFAULT_PARAMS };
+    let showDimensions = true;
+
+    // 3 Background Themes: Pastel Yellow (default) -> Blue -> Dark Black
+    const THEMES = [
+      { id: 'yellow', name: 'Pastel Yellow', className: '',           swatch: '#FDF6D8', threeBg: 0xF5EBC4 },
+      { id: 'blue',   name: 'Blueprint Blue', className: 'theme-blue', swatch: '#0E3A68', threeBg: 0x0B2E54 },
+      { id: 'dark',   name: 'Dark Black',    className: 'theme-dark', swatch: '#0A0D12', threeBg: 0x0B0E14 }
+    ];
+    let currentThemeIdx = 0;
+
+    /*************************************************************************
+     * 2. DERIVED SHAFT PROFILE COORDINATES (SHARED BY 2D SVG, DXF, AND 3D)
+     *************************************************************************/
+    function computeShaftGeometry(p) {
+      // Derived intermediate diameters proportional to Ø30 and Ø45
+      const rFlange = p.dFlange / 2;
+      const rSpline = p.dSpline / 2;
+      const rSplineRoot = Math.max(4, rSpline - 2.1);
+      const rNeck1 = Math.max(5, rSpline - 1.5);
+      const rStep2 = Math.max(rNeck1 + 1.5, rSpline + (p.dFlange - p.dSpline) * 0.35);
+      const rShaft = p.dShaft / 2;
+      const rThreadMajor = p.mThreadDia / 2;
+      const rThreadMinor = Math.max(3, rThreadMajor - p.mThreadPitch * 0.65);
+
+      // Axial X positions along the shaft from left (x = 0) to right
+      const x0 = 0;
+      const x1 = p.lSpline;                 // End of spline (27)
+      const x2 = x1 + p.lNeck1;             // End of relief neck (27 + 10 = 37)
+      const x3 = x2 + p.lStep2;             // End of step 2 (37 + 12 = 49)
+      const x4 = x3 + p.lTaper;             // End of conical rise (49 + 3 = 52)
+      const x5 = x4 + p.lFlange;            // End of Ø45 flange (52 + 5 = 57)
+      const x6 = x5 + p.lShaft;             // End of Ø30 main shaft (57 + 53 = 110)
+      const x7 = x6 + p.lUndercut;          // End of thread relief / R5 neck (110 + 2 = 112)
+      const x8 = x7 + p.lThread;            // End of threaded tip (112 + 16 = 128)
+
+      const chamferSpline = Math.min(2.2, p.lSpline * 0.15);
+      const chamferThread = Math.min(1.6, p.lThread * 0.15);
+
+      // Keyway slot dimensions on the Ø30 main shaft section [x5 .. x6]
+      const kwLen = Math.min(p.lKeyway, Math.max(6, p.lShaft - 6));
+      const kwWidth = Math.max(4, Math.min(8, p.dShaft * 0.24));
+      const kwStart = x5 + Math.max(3, (p.lShaft - kwLen) * 0.42);
+      const kwEnd = kwStart + kwLen;
+
+      return {
+        rFlange, rSpline, rSplineRoot, rNeck1, rStep2, rShaft,
+        rThreadMajor, rThreadMinor,
+        x0, x1, x2, x3, x4, x5, x6, x7, x8,
+        chamferSpline, chamferThread,
+        kwLen, kwWidth, kwStart, kwEnd
+      };
+    }
+
+    /*************************************************************************
+     * 3. 2D PARAMETRIC TECHNICAL CAD SVG RENDERER
+     *************************************************************************/
+    const svgEl = document.getElementById('cad-svg');
+
+    function getThemeColors() {
+      const style = getComputedStyle(document.body);
+      return {
+        ink: style.getPropertyValue('--ink-primary').trim() || '#14181F',
+        dim: style.getPropertyValue('--ink-dim').trim() || '#111827',
+        sec: style.getPropertyValue('--ink-secondary').trim() || '#434B59',
+        accent: style.getPropertyValue('--accent').trim() || '#B45309'
+      };
+    }
+
+    function createSvgEl(tag, attrs = {}) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, v);
+      }
+      return el;
+    }
+
+    function drawArrow(parent, x1, y1, x2, y2, color, size = 7) {
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const a1 = angle + Math.PI * 0.86;
+      const a2 = angle - Math.PI * 0.86;
+      const p1x = x2 + size * Math.cos(a1);
+      const p1y = y2 + size * Math.sin(a1);
+      const p2x = x2 + size * Math.cos(a2);
+      const p2y = y2 + size * Math.sin(a2);
+      const poly = createSvgEl('polyline', {
+        points: `${p1x.toFixed(1)},${p1y.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)} ${p2x.toFixed(1)},${p2y.toFixed(1)}`,
+        fill: 'none',
+        stroke: color,
+        'stroke-width': '1.25',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+      });
+      parent.appendChild(poly);
+    }
+
+    function makeClickableLabel(parent, paramKey, textStr, x, y, anchor = 'middle', fontSize = 13.5, rotateDeg = 0) {
+      const colors = getThemeColors();
+      const g = createSvgEl('g', {
+        class: 'dim-clickable',
+        'data-param': paramKey
+      });
+
+      const approxW = Math.max(30, textStr.length * (fontSize * 0.62) + 10);
+      const approxH = fontSize + 8;
+
+      const hit = createSvgEl('rect', {
+        class: 'dim-hit',
+        x: anchor === 'middle' ? x - approxW / 2 : (anchor === 'end' ? x - approxW : x),
+        y: y - approxH + 3,
+        width: approxW,
+        height: approxH,
+        rx: 4,
+        fill: 'transparent'
+      });
+
+      const txt = createSvgEl('text', {
+        x,
+        y,
+        fill: colors.dim,
+        'font-family': "'IBM Plex Mono', monospace",
+        'font-size': fontSize,
+        'font-weight': '500',
+        'text-anchor': anchor
+      });
+      txt.textContent = textStr;
+
+      if (rotateDeg !== 0) {
+        g.setAttribute('transform', `rotate(${rotateDeg}, ${x}, ${y})`);
+      }
+
+      g.appendChild(hit);
+      g.appendChild(txt);
+
+      g.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openInlineEditor(paramKey, e.clientX, e.clientY);
+      });
+
+      parent.appendChild(g);
+    }
+
+    function render2DCAD() {
+      const g = computeShaftGeometry(params);
+      const colors = getThemeColors();
+      svgEl.innerHTML = '';
+
+      // Compute adaptive scale so the drawing always fits comfortably inside 920x440
+      const availW = 610;
+      const availH = 220;
+      const scaleX = availW / Math.max(60, g.x8);
+      const scaleY = availH / Math.max(30, params.dFlange * 2.1);
+      const scale = Math.min(scaleX, scaleY, 5.2);
+
+      const totalPxW = g.x8 * scale;
+      const originX = 185 + (availW - totalPxW) * 0.45;
+      const centerY = 205;
+
+      const sx = (mmX) => originX + mmX * scale;
+      const syTop = (mmR) => centerY - mmR * scale;
+      const syBot = (mmR) => centerY + mmR * scale;
+
+      // ClipPath for thread hatching / teeth
+      const defs = createSvgEl('defs');
+      svgEl.appendChild(defs);
+
+      // 1. CENTERLINE (Dash-Dot)
+      const clGroup = createSvgEl('g', { id: 'layer-centerline' });
+      clGroup.appendChild(createSvgEl('line', {
+        x1: sx(g.x0) - 22,
+        y1: centerY,
+        x2: sx(g.x8) + 22,
+        y2: centerY,
+        stroke: colors.ink,
+        'stroke-width': '1.1',
+        'stroke-dasharray': '18,4,3,4',
+        opacity: '0.85'
+      }));
+      svgEl.appendChild(clGroup);
+
+      // 2. MAIN PART GEOMETRY LAYER
+      const geoGroup = createSvgEl('g', {
+        id: 'layer-geometry',
+        stroke: colors.ink,
+        'stroke-width': '1.85',
+        'stroke-linejoin': 'round',
+        'stroke-linecap': 'round',
+        fill: 'none'
+      });
+
+      // --- A. SPLINED HEAD [x0 .. x1] ---
+      const xSpChamf = g.x0 + g.chamferSpline;
+      // Outer silhouette of spline
+      geoGroup.appendChild(createSvgEl('polyline', {
+        points: `${sx(xSpChamf)},${syTop(g.rSpline)} ${sx(g.x0)},${syTop(g.rSplineRoot)} ${sx(g.x0)},${syBot(g.rSplineRoot)} ${sx(xSpChamf)},${syBot(g.rSpline)}`
+      }));
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(xSpChamf), y1: syTop(g.rSpline), x2: sx(g.x1), y2: syTop(g.rSpline) }));
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(xSpChamf), y1: syBot(g.rSpline), x2: sx(g.x1), y2: syBot(g.rSpline) }));
+      // Vertical chamfer line & right end line of spline
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(xSpChamf), y1: syTop(g.rSpline), x2: sx(xSpChamf), y2: syBot(g.rSpline), 'stroke-width': '1.3' }));
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x1), y1: syTop(g.rSpline), x2: sx(g.x1), y2: syBot(g.rSpline) }));
+
+      // Longitudinal spline tooth lines in 2D front projection (projected angular spacing)
+      const numSplineLines = 11;
+      for (let i = 1; i < numSplineLines; i++) {
+        const theta = -Math.PI / 2 + (Math.PI * i) / numSplineLines;
+        const yOff = Math.sin(theta) * g.rSpline;
+        const yRootOff = Math.sin(theta) * g.rSplineRoot;
+        const sw = i % 2 === 0 ? '1.3' : '0.95';
+        // Main tooth line across spline
+        geoGroup.appendChild(createSvgEl('line', {
+          x1: sx(g.x0),
+          y1: centerY + yRootOff * scale,
+          x2: sx(xSpChamf),
+          y2: centerY + yOff * scale,
+          'stroke-width': sw
+        }));
+        geoGroup.appendChild(createSvgEl('line', {
+          x1: sx(xSpChamf),
+          y1: centerY + yOff * scale,
+          x2: sx(g.x1),
+          y2: centerY + yOff * scale,
+          'stroke-width': sw
+        }));
+      }
+
+      // --- B. RELIEF NECK 1 [x1 .. x2] ---
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x1), y1: syTop(g.rNeck1), x2: sx(g.x2), y2: syTop(g.rNeck1) }));
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x1), y1: syBot(g.rNeck1), x2: sx(g.x2), y2: syBot(g.rNeck1) }));
+
+      // --- C. STEP CYLINDER 2 [x2 .. x3] ---
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x2), y1: syTop(g.rStep2), x2: sx(g.x2), y2: syBot(g.rStep2) }));
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x2), y1: syTop(g.rStep2), x2: sx(g.x3), y2: syTop(g.rStep2) }));
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x2), y1: syBot(g.rStep2), x2: sx(g.x3), y2: syBot(g.rStep2) }));
+
+      // --- D. CONICAL TRANSITION [x3 .. x4] & Ø45 FLANGE [x4 .. x5] ---
+      // Top profile from x3 up to x4 and flat to x5
+      geoGroup.appendChild(createSvgEl('polyline', {
+        points: `${sx(g.x3)},${syTop(g.rStep2)} ${sx(g.x4)},${syTop(g.rFlange)} ${sx(g.x5)},${syTop(g.rFlange)} ${sx(g.x5)},${syBot(g.rFlange)} ${sx(g.x4)},${syBot(g.rFlange)} ${sx(g.x3)},${syBot(g.rStep2)}`
+      }));
+      // Vertical transition line at x4 (matching the vertical edge between 3 and 5 in the drawing)
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x4), y1: syTop(g.rFlange), x2: sx(g.x4), y2: syBot(g.rFlange), 'stroke-width': '1.35' }));
+
+      // --- E. MAIN JOURNAL SHAFT [x5 .. x6] (Ø30) ---
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x5), y1: syTop(g.rShaft), x2: sx(g.x6), y2: syTop(g.rShaft) }));
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x5), y1: syBot(g.rShaft), x2: sx(g.x6), y2: syBot(g.rShaft) }));
+      geoGroup.appendChild(createSvgEl('line', { x1: sx(g.x6), y1: syTop(g.rShaft), x2: sx(g.x6), y2: syBot(g.rShaft) }));
+
+      // --- F. ROUND-ENDED KEYWAY SLOT ON MAIN SHAFT ---
+      const kwPxX = sx(g.kwStart);
+      const kwPxW = Math.max(12, g.kwLen * scale);
+      const kwPxH = Math.max(8, g.kwWidth * scale);
+      const kwPxR = kwPxH / 2;
+      geoGroup.appendChild(createSvgEl('rect', {
+        x: kwPxX,
+        y: centerY - kwPxR,
+        width: kwPxW,
+        height: kwPxH,
+        rx: kwPxR,
+        ry: kwPxR,
+        'stroke-width': '1.45'
+      }));
+      // Small keyway step/notch detail on top-left of slot as seen in the drawing
+      const notchW = Math.min(10, kwPxW * 0.16);
+      geoGroup.appendChild(createSvgEl('polyline', {
+        points: `${kwPxX + kwPxR},${centerY - kwPxR} ${kwPxX + kwPxR},${centerY - kwPxR - 3.5} ${kwPxX + kwPxR + notchW},${centerY - kwPxR - 3.5} ${kwPxX + kwPxR + notchW},${centerY - kwPxR}`,
+        'stroke-width': '1.25'
+      }));
+
+      // --- G. THREAD RELIEF / R5 FILLET NECK [x6 .. x7] ---
+      const rNeckThread = Math.max(3, g.rThreadMinor - 0.6);
+      const filR = Math.min(params.rFillet * scale * 0.45, (g.x7 - g.x6) * scale * 0.85, (g.rShaft - rNeckThread) * scale * 0.85);
+      // Top & bottom undercut lines with subtle fillet curve into thread
+      geoGroup.appendChild(createSvgEl('path', {
+        d: `M ${sx(g.x6)} ${syTop(rNeckThread)} L ${sx(g.x7) - filR} ${syTop(rNeckThread)} Q ${sx(g.x7)} ${syTop(rNeckThread)} ${sx(g.x7)} ${syTop(g.rThreadMajor)}`,
+        'stroke-width': '1.5'
+      }));
+      geoGroup.appendChild(createSvgEl('path', {
+        d: `M ${sx(g.x6)} ${syBot(rNeckThread)} L ${sx(g.x7) - filR} ${syBot(rNeckThread)} Q ${sx(g.x7)} ${syBot(rNeckThread)} ${sx(g.x7)} ${syBot(g.rThreadMajor)}`,
+        'stroke-width': '1.5'
+      }));
+
+      // --- H. THREADED SECTION [x7 .. x8] (M20x1.5) ---
+      const xThChamf = g.x8 - g.chamferThread;
+      const pitchPx = Math.max(4.5, params.mThreadPitch * scale * 1.45);
+      const threadPxLen = (xThChamf - g.x7) * scale;
+      const numTeeth = Math.max(4, Math.floor(threadPxLen / pitchPx));
+      const stepPx = threadPxLen / numTeeth;
+
+      let topZig = `M ${sx(g.x7)} ${syTop(g.rThreadMajor)}`;
+      let botZig = `M ${sx(g.x7)} ${syBot(g.rThreadMajor)}`;
+      for (let i = 0; i < numTeeth; i++) {
+        const tx0 = sx(g.x7) + i * stepPx;
+        const txMid = tx0 + stepPx * 0.5;
+        const tx1 = tx0 + stepPx;
+        topZig += ` L ${txMid.toFixed(1)} ${syTop(g.rThreadMinor).toFixed(1)} L ${tx1.toFixed(1)} ${syTop(g.rThreadMajor).toFixed(1)}`;
+        botZig += ` L ${txMid.toFixed(1)} ${syBot(g.rThreadMinor).toFixed(1)} L ${tx1.toFixed(1)} ${syBot(g.rThreadMajor).toFixed(1)}`;
+        // Helical thread flank line across the cylinder
+        geoGroup.appendChild(createSvgEl('line', {
+          x1: tx0 + stepPx * 0.15,
+          y1: syTop(g.rThreadMajor) + 1.5,
+          x2: txMid + stepPx * 0.2,
+          y2: syBot(g.rThreadMajor) - 1.5,
+          'stroke-width': '1.0',
+          opacity: '0.85'
+        }));
+      }
+      // Chamfered tip of thread
+      topZig += ` L ${sx(g.x8)} ${syTop(g.rThreadMinor)} L ${sx(g.x8)} ${syBot(g.rThreadMinor)}`;
+      botZig += ` L ${sx(g.x8)} ${syBot(g.rThreadMinor)}`;
+
+      geoGroup.appendChild(createSvgEl('path', { d: topZig, 'stroke-width': '1.5' }));
+      geoGroup.appendChild(createSvgEl('path', { d: botZig, 'stroke-width': '1.5' }));
+      // Root horizontal dashed/thin lines (ISO thread convention)
+      geoGroup.appendChild(createSvgEl('line', {
+        x1: sx(g.x7), y1: syTop(g.rThreadMinor),
+        x2: sx(xThChamf), y2: syTop(g.rThreadMinor),
+        'stroke-width': '0.95'
+      }));
+      geoGroup.appendChild(createSvgEl('line', {
+        x1: sx(g.x7), y1: syBot(g.rThreadMinor),
+        x2: sx(xThChamf), y2: syBot(g.rThreadMinor),
+        'stroke-width': '0.95'
+      }));
+      // Vertical chamfer line at end of thread
+      geoGroup.appendChild(createSvgEl('line', {
+        x1: sx(xThChamf), y1: syTop(g.rThreadMajor),
+        x2: sx(xThChamf), y2: syBot(g.rThreadMajor),
+        'stroke-width': '1.2'
+      }));
+
+      svgEl.appendChild(geoGroup);
+
+      // 3. DIMENSIONS & ANNOTATIONS LAYER (TOGGLEABLE)
+      if (showDimensions) {
+        const dimGroup = createSvgEl('g', {
+          id: 'layer-dimensions',
+          stroke: colors.dim,
+          'stroke-width': '1.05',
+          fill: 'none'
+        });
+
+        // --- LEFT DIAMETER DIMENSIONS: Ø45 and Ø30 ---
+        const xDim45 = sx(g.x0) - 52;
+        const xDim30 = sx(g.x0) - 26;
+
+        // Extension lines from Ø45 flange top/bottom to left
+        dimGroup.appendChild(createSvgEl('line', { x1: sx(g.x4), y1: syTop(g.rFlange), x2: xDim45 - 5, y2: syTop(g.rFlange) }));
+        dimGroup.appendChild(createSvgEl('line', { x1: sx(g.x4), y1: syBot(g.rFlange), x2: xDim45 - 5, y2: syBot(g.rFlange) }));
+        // Vertical Ø45 dimension line + arrows
+        dimGroup.appendChild(createSvgEl('line', { x1: xDim45, y1: syTop(g.rFlange), x2: xDim45, y2: syBot(g.rFlange) }));
+        drawArrow(dimGroup, xDim45, centerY, xDim45, syTop(g.rFlange), colors.dim);
+        drawArrow(dimGroup, xDim45, centerY, xDim45, syBot(g.rFlange), colors.dim);
+        makeClickableLabel(dimGroup, 'dFlange', `Ø${params.dFlange}`, xDim45 - 7, centerY + 4, 'middle', 13.5, -90);
+
+        // Extension lines from Ø30 spline top/bottom to left
+        dimGroup.appendChild(createSvgEl('line', { x1: sx(xSpChamf), y1: syTop(g.rSpline), x2: xDim30 - 5, y2: syTop(g.rSpline) }));
+        dimGroup.appendChild(createSvgEl('line', { x1: sx(xSpChamf), y1: syBot(g.rSpline), x2: xDim30 - 5, y2: syBot(g.rSpline) }));
+        // Vertical Ø30 dimension line + arrows
+        dimGroup.appendChild(createSvgEl('line', { x1: xDim30, y1: syTop(g.rSpline), x2: xDim30, y2: syBot(g.rSpline) }));
+        drawArrow(dimGroup, xDim30, centerY, xDim30, syTop(g.rSpline), colors.dim);
+        drawArrow(dimGroup, xDim30, centerY, xDim30, syBot(g.rSpline), colors.dim);
+        makeClickableLabel(dimGroup, 'dSpline', `Ø${params.dSpline}`, xDim30 - 7, centerY + 4, 'middle', 13.5, -90);
+
+        // --- INTERNAL SHAFT DIAMETER Ø30 (Inside [x5..x6]) ---
+        const xShaftDim = sx(g.x5) + Math.min(26, (g.x6 - g.x5) * scale * 0.22);
+        dimGroup.appendChild(createSvgEl('line', { x1: xShaftDim, y1: syTop(g.rShaft), x2: xShaftDim, y2: syBot(g.rShaft) }));
+        drawArrow(dimGroup, xShaftDim, centerY, xShaftDim, syTop(g.rShaft), colors.dim);
+        drawArrow(dimGroup, xShaftDim, centerY, xShaftDim, syBot(g.rShaft), colors.dim);
+        makeClickableLabel(dimGroup, 'dShaft', `Ø${params.dShaft}`, xShaftDim - 7, centerY + 4, 'middle', 13, -90);
+
+        // --- TOP LEADER CALLOUTS: 25±0.02, R5, M20x1.5 ---
+        // 1) 25±0.02 pointing to top surface of main journal shaft
+        const xLead25 = sx(g.kwStart + g.kwLen * 0.35);
+        const yTopShaft = syTop(g.rShaft);
+        const yShelf25 = syTop(g.rFlange) - 16;
+        dimGroup.appendChild(createSvgEl('polyline', {
+          points: `${xLead25},${yTopShaft} ${xLead25},${yShelf25} ${xLead25 + 62},${yShelf25}`
+        }));
+        drawArrow(dimGroup, xLead25, yShelf25, xLead25, yTopShaft, colors.dim);
+        makeClickableLabel(dimGroup, 'lKeyway', `${params.lKeyway}±0.02`, xLead25 + 34, yShelf25 - 5, 'middle', 13.5);
+
+        // 2) Top R5 leader pointing to thread relief / R5 corner
+        const xFilletPt = sx(g.x7);
+        const yFilletTop = syTop(rNeckThread);
+        dimGroup.appendChild(createSvgEl('polyline', {
+          points: `${xFilletPt},${yFilletTop} ${xFilletPt + 12},${yFilletTop - 26} ${xFilletPt + 24},${yFilletTop - 26}`
+        }));
+        drawArrow(dimGroup, xFilletPt + 12, yFilletTop - 26, xFilletPt, yFilletTop, colors.dim);
+        makeClickableLabel(dimGroup, 'rFillet', `R${params.rFillet}`, xFilletPt + 14, yFilletTop - 30, 'middle', 13, -62);
+
+        // 3) Bottom R5 leader pointing to bottom thread relief corner
+        const yFilletBot = syBot(rNeckThread);
+        dimGroup.appendChild(createSvgEl('polyline', {
+          points: `${xFilletPt},${yFilletBot} ${xFilletPt + 12},${yFilletBot + 24} ${xFilletPt + 32},${yFilletBot + 24}`
+        }));
+        drawArrow(dimGroup, xFilletPt + 12, yFilletBot + 24, xFilletPt, yFilletBot, colors.dim);
+        makeClickableLabel(dimGroup, 'rFillet', `R${params.rFillet}`, xFilletPt + 24, yFilletBot + 38, 'middle', 13, 18);
+
+        // 4) Top M20x1.5 thread callout
+        const xThreadMid = sx(g.x7 + params.lThread * 0.45);
+        const yThreadTop = syTop(g.rThreadMajor);
+        const yThreadShelf = yThreadTop - 22;
+        dimGroup.appendChild(createSvgEl('polyline', {
+          points: `${xThreadMid},${yThreadTop} ${xThreadMid},${yThreadShelf} ${xThreadMid + 68},${yThreadShelf}`
+        }));
+        drawArrow(dimGroup, xThreadMid, yThreadShelf, xThreadMid, yThreadTop, colors.dim);
+        makeClickableLabel(dimGroup, 'mThreadDia', `M${params.mThreadDia}x${params.mThreadPitch}`, xThreadMid + 36, yThreadShelf - 5, 'middle', 13.5);
+
+        // --- BOTTOM CHAIN DIMENSIONS: 27±0.2 | 10 | 12 | 3 | 5 | 53 | 2 | 16 ---
+        const yChain = syBot(g.rFlange) + 38;
+        const yTotal = yChain + 32;
+        const extOvershoot = 6;
+
+        const stations = [
+          { x: sx(g.x0), yTop: syBot(g.rSplineRoot) },
+          { x: sx(g.x1), yTop: syBot(g.rSpline) },
+          { x: sx(g.x2), yTop: syBot(g.rStep2) },
+          { x: sx(g.x3), yTop: syBot(g.rStep2) },
+          { x: sx(g.x4), yTop: syBot(g.rFlange) },
+          { x: sx(g.x5), yTop: syBot(g.rFlange) },
+          { x: sx(g.x6), yTop: syBot(g.rShaft) },
+          { x: sx(g.x7), yTop: syBot(g.rThreadMajor) },
+          { x: sx(g.x8), yTop: syBot(g.rThreadMinor) }
+        ];
+
+        // Draw vertical extension lines down to chain line (and outer ones to total line)
+        stations.forEach((st, idx) => {
+          const yEnd = (idx === 0 || idx === stations.length - 1) ? yTotal + extOvershoot : yChain + extOvershoot;
+          dimGroup.appendChild(createSvgEl('line', {
+            x1: st.x,
+            y1: st.yTop + 2,
+            x2: st.x,
+            y2: yEnd
+          }));
+        });
+
+        const segments = [
+          { a: stations[0].x, b: stations[1].x, key: 'lSpline',   text: `${params.lSpline}±0.2` },
+          { a: stations[1].x, b: stations[2].x, key: 'lNeck1',    text: `${params.lNeck1}` },
+          { a: stations[2].x, b: stations[3].x, key: 'lStep2',    text: `${params.lStep2}` },
+          { a: stations[3].x, b: stations[4].x, key: 'lTaper',    text: `${params.lTaper}` },
+          { a: stations[4].x, b: stations[5].x, key: 'lFlange',   text: `${params.lFlange}` },
+          { a: stations[5].x, b: stations[6].x, key: 'lShaft',    text: `${params.lShaft}` },
+          { a: stations[6].x, b: stations[7].x, key: 'lUndercut', text: `${params.lUndercut}` },
+          { a: stations[7].x, b: stations[8].x, key: 'lThread',   text: `${params.lThread}` }
+        ];
+
+        segments.forEach((seg) => {
+          const mid = (seg.a + seg.b) / 2;
+          const w = seg.b - seg.a;
+          dimGroup.appendChild(createSvgEl('line', { x1: seg.a, y1: yChain, x2: seg.b, y2: yChain }));
+          if (w >= 14) {
+            drawArrow(dimGroup, mid, yChain, seg.a, yChain, colors.dim, 6);
+            drawArrow(dimGroup, mid, yChain, seg.b, yChain, colors.dim, 6);
+          } else {
+            // Outside inward-pointing ticks/arrows for tight 2mm / 3mm segments
+            drawArrow(dimGroup, seg.a - 8, yChain, seg.a, yChain, colors.dim, 5);
+            drawArrow(dimGroup, seg.b + 8, yChain, seg.b, yChain, colors.dim, 5);
+          }
+          const fSize = w < 18 ? 11.5 : 13;
+          makeClickableLabel(dimGroup, seg.key, seg.text, mid, yChain - 5, 'middle', fSize);
+        });
+
+        // --- OVERALL LENGTH DIMENSION: 120±1 ---
+        const xStart = stations[0].x;
+        const xEnd = stations[stations.length - 1].x;
+        const xTotMid = (xStart + xEnd) / 2;
+        dimGroup.appendChild(createSvgEl('line', { x1: xStart, y1: yTotal, x2: xEnd, y2: yTotal }));
+        drawArrow(dimGroup, xTotMid, yTotal, xStart, yTotal, colors.dim, 7);
+        drawArrow(dimGroup, xTotMid, yTotal, xEnd, yTotal, colors.dim, 7);
+        makeClickableLabel(dimGroup, 'lTotal', `${params.lTotal}±1`, xTotMid, yTotal - 5, 'middle', 14);
+
+        svgEl.appendChild(dimGroup);
+      }
+    }
+
+    /*************************************************************************
+     * 4. INLINE CLICK-TO-EDIT POPOVER ON 2D CANVAS
+     *************************************************************************/
+    const inlineEditor = document.getElementById('inline-editor');
+    const inlineLabel = document.getElementById('inline-editor-label');
+    const inlineInput = document.getElementById('inline-editor-input');
+    const inlineOk = document.getElementById('inline-editor-ok');
+    let activeInlineKey = null;
+
+    function openInlineEditor(paramKey, clientX, clientY) {
+      const meta = PARAM_META.find(m => m.key === paramKey);
+      if (!meta) return;
+      activeInlineKey = paramKey;
+      inlineLabel.textContent = meta.label + ':';
+      inlineInput.value = params[paramKey];
+      inlineInput.min = meta.min;
+      inlineInput.max = meta.max;
+      inlineInput.step = meta.step;
+
+      const container = document.getElementById('cad-2d-container').getBoundingClientRect();
+      const left = Math.min(Math.max(12, clientX - container.left - 80), container.width - 230);
+      const top = Math.min(Math.max(12, clientY - container.top - 48), container.height - 60);
+
+      inlineEditor.style.left = `${left}px`;
+      inlineEditor.style.top = `${top}px`;
+      inlineEditor.classList.remove('hidden');
+      inlineInput.focus();
+      inlineInput.select();
+    }
+
+    function commitInlineEditor() {
+      if (!activeInlineKey) return;
+      const meta = PARAM_META.find(m => m.key === activeInlineKey);
+      let val = parseFloat(inlineInput.value);
+      if (!isNaN(val) && meta) {
+        val = Math.max(meta.min, Math.min(meta.max, val));
+        updateParameter(activeInlineKey, val);
+      }
+      inlineEditor.classList.add('hidden');
+      activeInlineKey = null;
+    }
+
+    inlineOk.addEventListener('click', commitInlineEditor);
+    inlineInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') commitInlineEditor();
+      if (e.key === 'Escape') {
+        inlineEditor.classList.add('hidden');
+        activeInlineKey = null;
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!inlineEditor.contains(e.target)) {
+        inlineEditor.classList.add('hidden');
+      }
+    });
+
+    /*************************************************************************
+     * 5. PARAMETER INPUT GRID & SYNCHRONIZATION
+     *************************************************************************/
+    const paramsGrid = document.getElementById('params-grid');
+
+    function buildParameterInputs() {
+      paramsGrid.innerHTML = '';
+      PARAM_META.forEach((meta) => {
+        const card = document.createElement('div');
+        card.className = 'rounded-lg px-2 py-1.5 border flex flex-col gap-0.5';
+        card.style.borderColor = 'var(--border-color)';
+        card.style.backgroundColor = 'var(--bg-canvas)';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'flex items-center justify-between text-[10px] mono';
+        topRow.style.color = 'var(--ink-secondary)';
+        topRow.innerHTML = `<span class="font-semibold truncate">${meta.label}</span><span>${meta.tol}</span>`;
+
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.id = `input-${meta.key}`;
+        inp.value = params[meta.key];
+        inp.min = meta.min;
+        inp.max = meta.max;
+        inp.step = meta.step;
+        inp.className = 'w-full bg-transparent text-xs mono font-bold outline-none pt-0.5';
+        inp.style.color = 'var(--ink-primary)';
+
+        inp.addEventListener('input', () => {
+          const v = parseFloat(inp.value);
+          if (!isNaN(v) && v >= meta.min && v <= meta.max) {
+            updateParameter(meta.key, v, false);
+          }
+        });
+
+        card.appendChild(topRow);
+        card.appendChild(inp);
+        paramsGrid.appendChild(card);
+      });
+    }
+
+    function updateParameter(key, value, syncInput = true) {
+      params[key] = value;
+
+      // Keep total label synchronized when segment lengths change (unless user directly edited lTotal)
+      const segmentKeys = ['lSpline', 'lNeck1', 'lStep2', 'lTaper', 'lFlange', 'lShaft', 'lUndercut', 'lThread'];
+      if (segmentKeys.includes(key)) {
+        const sumSegs = Math.round((params.lSpline + params.lNeck1 + params.lStep2 + params.lTaper + params.lFlange + params.lShaft + params.lUndercut + params.lThread) * 10) / 10;
+        // Preserve initial 120 offset ratio or update smoothly
+        params.lTotal = sumSegs;
+        const totInput = document.getElementById('input-lTotal');
+        if (totInput) totInput.value = params.lTotal;
+      }
+
+      if (syncInput) {
+        const inp = document.getElementById(`input-${key}`);
+        if (inp) inp.value = value;
+      }
+
+      render2DCAD();
+      rebuild3DShaft();
+    }
+
+    /*************************************************************************
+     * 6. 3D WEBGL2 / THREE.JS METALLIC MACHINED SHAFT VISUALIZATION
+     *************************************************************************/
+    const threeContainer = document.getElementById('three-container');
+    let scene, camera, renderer, controls, shaftGroup;
+    let autoSpin = true;
+
+    // Generate procedural brushed stainless-steel roughness & bump texture
+    function createBrushedMetalTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, 512, 512);
+
+      for (let y = 0; y < 512; y++) {
+        const shade = 112 + Math.floor(Math.random() * 36);
+        ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+        ctx.fillRect(0, y, 512, 1);
+      }
+      // Subtle radial machining micro-grooves
+      for (let i = 0; i < 400; i++) {
+        const y = Math.random() * 512;
+        const alpha = 0.04 + Math.random() * 0.08;
+        ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${alpha})` : `rgba(0,0,0,${alpha})`;
+        ctx.fillRect(0, y, 512, 1 + Math.random() * 1.5);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 6);
+      return tex;
+    }
+
+    // Create procedural studio environment cubemap/PMREM reflection for realistic steel luster
+    function createStudioEnvMap(rendererInstance) {
+      const pmrem = new THREE.PMREMGenerator(rendererInstance);
+      pmrem.compileEquirectangularShader();
+
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0xd8dee9);
+
+      const lightBox1 = new THREE.Mesh(
+        new THREE.PlaneGeometry(30, 30),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+      );
+      lightBox1.position.set(0, 20, 15);
+      lightBox1.lookAt(0, 0, 0);
+      envScene.add(lightBox1);
+
+      const lightBox2 = new THREE.Mesh(
+        new THREE.PlaneGeometry(25, 25),
+        new THREE.MeshBasicMaterial({ color: 0x93c5fd, side: THREE.DoubleSide })
+      );
+      lightBox2.position.set(-20, -10, -15);
+      lightBox2.lookAt(0, 0, 0);
+      envScene.add(lightBox2);
+
+      const darkFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(50, 50),
+        new THREE.MeshBasicMaterial({ color: 0x334155, side: THREE.DoubleSide })
+      );
+      darkFloor.position.set(0, -20, 0);
+      darkFloor.rotation.x = -Math.PI / 2;
+      envScene.add(darkFloor);
+
+      const rt = pmrem.fromScene(envScene, 0.04);
+      pmrem.dispose();
+      return rt.texture;
+    }
+
+    let steelMat, darkRecessMat, threadMat;
+
+    function init3D() {
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(THEMES[currentThemeIdx].threeBg);
+
+      const w = threeContainer.clientWidth || 450;
+      const h = threeContainer.clientHeight || 400;
+
+      camera = new THREE.PerspectiveCamera(36, w / h, 0.1, 2000);
+      camera.position.set(-95, 58, 125);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      threeContainer.appendChild(renderer.domElement);
+
+      // Update badge to confirm WebGL2 context
+      const gl = renderer.getContext();
+      const badge = document.getElementById('renderer-badge');
+      if (gl && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
+        badge.textContent = 'WEBGL2 PBR SOLID VIEW';
+      } else {
+        badge.textContent = 'WEBGL PBR SOLID VIEW';
+      }
+
+      const envMap = createStudioEnvMap(renderer);
+      const brushedTex = createBrushedMetalTexture();
+
+      steelMat = new THREE.MeshStandardMaterial({
+        color: 0xd6dce5,
+        metalness: 0.9,
+        roughness: 0.25,
+        roughnessMap: brushedTex,
+        bumpMap: brushedTex,
+        bumpScale: 0.08,
+        envMap: envMap,
+        envMapIntensity: 1.25
+      });
+
+      darkRecessMat = new THREE.MeshStandardMaterial({
+        color: 0x4b5563,
+        metalness: 0.85,
+        roughness: 0.42,
+        envMap: envMap,
+        envMapIntensity: 0.9
+      });
+
+      threadMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        metalness: 0.92,
+        roughness: 0.22,
+        envMap: envMap,
+        envMapIntensity: 1.3
+      });
+
+      // Studio Three-Point Lighting
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+      scene.add(ambientLight);
+
+      const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+      keyLight.position.set(80, 120, 100);
+      keyLight.castShadow = true;
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.75);
+      rimLight.position.set(-100, -40, -90);
+      scene.add(rimLight);
+
+      const fillLight = new THREE.DirectionalLight(0xfef3c7, 0.45);
+      fillLight.position.set(-60, 70, 80);
+      scene.add(fillLight);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.enablePan = true;
+      controls.minDistance = 45;
+      controls.maxDistance = 420;
+
+      shaftGroup = new THREE.Group();
+      scene.add(shaftGroup);
+
+      rebuild3DShaft();
+      animate3D();
+    }
+
+    function rebuild3DShaft() {
+      if (!shaftGroup) return;
+
+      // Clear previous meshes cleanly
+      while (shaftGroup.children.length > 0) {
+        const obj = shaftGroup.children[0];
+        if (obj.geometry) obj.geometry.dispose();
+        shaftGroup.remove(obj);
+      }
+
+      const g = computeShaftGeometry(params);
+      const centerOffset = g.x8 / 2;
+      const radialSegs = 72;
+
+      // Helper to add a cylinder aligned along X axis
+      // Note: Three.js CylinderGeometry has radiusTop at +Y and radiusBottom at -Y.
+      // After rotateZ(-Math.PI / 2), +Y maps to +X (right) and -Y maps to -X (left).
+      function addXCylinder(rLeft, rRight, len, xStart, mat = steelMat, segs = radialSegs) {
+        if (len <= 0.05) return;
+        const geo = new THREE.CylinderGeometry(rRight, rLeft, len, segs, 1, false);
+        geo.rotateZ(-Math.PI / 2);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.x = xStart + len / 2 - centerOffset;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        shaftGroup.add(mesh);
+        return mesh;
+      }
+
+      // 1. SPLINED SECTION [x0 .. x1] WITH CHAMFERED NOSE
+      const chamf = Math.min(g.chamferSpline, params.lSpline * 0.25);
+      // Front chamfered nose cone from root radius to spline outer envelope
+      addXCylinder(g.rSplineRoot * 0.94, g.rSplineRoot, chamf, g.x0, steelMat, radialSegs);
+      // Spline core cylinder
+      addXCylinder(g.rSplineRoot, g.rSplineRoot, params.lSpline - chamf, g.x0 + chamf, steelMat, radialSegs);
+
+      // 20 External Extruded Spline Teeth oriented radially (+Y) and extruded along +X
+      const numTeeth = 20;
+      const toothLen = Math.max(1, params.lSpline - chamf * 0.55);
+      const toothHeight = Math.max(0.6, g.rSpline - g.rSplineRoot);
+      const toothPitchArc = (2 * Math.PI * g.rSpline) / numTeeth;
+      const hwBase = toothPitchArc * 0.28;
+      const hwTip = toothPitchArc * 0.19;
+
+      // Shape in XY plane: X = tangential width, Y = radial height
+      const toothShape = new THREE.Shape();
+      toothShape.moveTo(-hwBase, -0.25);
+      toothShape.lineTo(hwBase, -0.25);
+      toothShape.lineTo(hwTip, toothHeight);
+      toothShape.lineTo(-hwTip, toothHeight);
+      toothShape.closePath();
+
+      const extrudeSettings = {
+        steps: 1,
+        depth: toothLen,
+        bevelEnabled: true,
+        bevelThickness: Math.min(0.9, chamf * 0.55),
+        bevelSize: Math.min(0.35, toothHeight * 0.22),
+        bevelSegments: 2
+      };
+      const baseToothGeo = new THREE.ExtrudeGeometry(toothShape, extrudeSettings);
+      // Rotate +Y so extrusion depth (+Z) maps to +X (along shaft), while +Y stays radially outward!
+      baseToothGeo.rotateY(Math.PI / 2);
+
+      for (let i = 0; i < numTeeth; i++) {
+        const angle = (i / numTeeth) * Math.PI * 2;
+        const toothPivot = new THREE.Group();
+        toothPivot.rotation.x = angle;
+
+        const tMesh = new THREE.Mesh(baseToothGeo, steelMat);
+        tMesh.position.set(g.x0 + chamf * 0.45 - centerOffset, g.rSplineRoot, 0);
+        tMesh.castShadow = true;
+        tMesh.receiveShadow = true;
+        toothPivot.add(tMesh);
+        shaftGroup.add(toothPivot);
+      }
+
+      // 2. NECK / RELIEF GROOVE [x1 .. x2]
+      addXCylinder(g.rNeck1, g.rNeck1, params.lNeck1, g.x1, steelMat);
+
+      // 3. INTERMEDIATE STEP CYLINDER [x2 .. x3]
+      addXCylinder(g.rStep2, g.rStep2, params.lStep2, g.x2, steelMat);
+
+      // 4. CONICAL TRANSITION [x3 .. x4]: tapers smoothly from rStep2 (left) up to rFlange (right)
+      addXCylinder(g.rStep2, g.rFlange, params.lTaper, g.x3, steelMat);
+
+      // 5. Ø45 FLANGE COLLAR [x4 .. x5]
+      addXCylinder(g.rFlange, g.rFlange, params.lFlange, g.x4, steelMat);
+
+      // 6. MAIN Ø30 JOURNAL SHAFT [x5 .. x6] WITH TRUE RECESSED ROUND-ENDED KEYWAY POCKET
+      const kwDepth = Math.min(3.6, g.rShaft * 0.25);
+      const kwR = g.kwWidth / 2;
+      const straightSpan = Math.max(0.5, g.kwLen - g.kwWidth);
+      const slotFloorY = g.rShaft - kwDepth;
+      const halfSlotW = Math.min(kwR, g.rShaft * 0.65);
+      const intersectAngle = Math.asin(halfSlotW / g.rShaft);
+
+      // Segment A: Solid cylinder before keyway [x5 .. kwStart]
+      const preKwLen = Math.max(0.1, g.kwStart - g.x5);
+      addXCylinder(g.rShaft, g.rShaft, preKwLen, g.x5, steelMat);
+
+      // Segment B: Slotted shaft section along straight part of keyway [kwStart + kwR .. kwEnd - kwR]
+      // Cross-section in YZ plane (rotated to face +Y top) with rectangular keyway channel subtracted
+      const slottedSectionShape = new THREE.Shape();
+      // Start at right wall of slot on outer circle (angle = pi/2 - intersectAngle) and sweep around bottom to left wall
+      const startAng = Math.PI / 2 + intersectAngle;
+      const endAng = (Math.PI * 5) / 2 - intersectAngle;
+      slottedSectionShape.absarc(0, 0, g.rShaft, startAng, endAng, false);
+      slottedSectionShape.lineTo(halfSlotW, slotFloorY);
+      slottedSectionShape.lineTo(-halfSlotW, slotFloorY);
+      slottedSectionShape.closePath();
+
+      const slottedGeo = new THREE.ExtrudeGeometry(slottedSectionShape, {
+        steps: 1,
+        depth: straightSpan,
+        bevelEnabled: false,
+        curveSegments: 64
+      });
+      slottedGeo.rotateY(Math.PI / 2);
+      const slottedMesh = new THREE.Mesh(slottedGeo, steelMat);
+      slottedMesh.position.set(g.kwStart + kwR - centerOffset, 0, 0);
+      slottedMesh.castShadow = true;
+      slottedMesh.receiveShadow = true;
+      shaftGroup.add(slottedMesh);
+
+      // Dark machined floor plate inside the straight keyway slot for high contrast
+      const floorGeo = new THREE.BoxGeometry(straightSpan, 0.2, halfSlotW * 1.98);
+      const floorMesh = new THREE.Mesh(floorGeo, darkRecessMat);
+      floorMesh.position.set(g.kwStart + g.kwLen / 2 - centerOffset, slotFloorY + 0.08, 0);
+      shaftGroup.add(floorMesh);
+
+      // Semicircular end-cap pockets at both ends of the keyway [kwStart .. kwStart + kwR] and [kwEnd - kwR .. kwEnd]
+      function buildKeywayEndCap(isLeft) {
+        const capSlices = 14;
+        const sliceLen = kwR / capSlices;
+        for (let s = 0; s < capSlices; s++) {
+          const t = (s + 0.5) / capSlices; // 0 at outer tip, 1 at straight junction
+          const localHalfW = halfSlotW * Math.sqrt(Math.max(0.02, 1 - (1 - t) * (1 - t)));
+          const ang = Math.asin(Math.min(0.99, localHalfW / g.rShaft));
+          const sh = new THREE.Shape();
+          sh.absarc(0, 0, g.rShaft, Math.PI / 2 + ang, (Math.PI * 5) / 2 - ang, false);
+          sh.lineTo(localHalfW, slotFloorY);
+          sh.lineTo(-localHalfW, slotFloorY);
+          sh.closePath();
+
+          const sGeo = new THREE.ExtrudeGeometry(sh, {
+            steps: 1,
+            depth: sliceLen + 0.02,
+            bevelEnabled: false,
+            curveSegments: 48
+          });
+          sGeo.rotateY(Math.PI / 2);
+          const sMesh = new THREE.Mesh(sGeo, steelMat);
+          const xPos = isLeft
+            ? g.kwStart + s * sliceLen
+            : g.kwEnd - (s + 1) * sliceLen;
+          sMesh.position.set(xPos - centerOffset, 0, 0);
+          shaftGroup.add(sMesh);
+        }
+      }
+      buildKeywayEndCap(true);
+      buildKeywayEndCap(false);
+
+      // Segment C: Solid cylinder after keyway [kwEnd .. x6]
+      const postKwLen = Math.max(0.1, g.x6 - g.kwEnd);
+      addXCylinder(g.rShaft, g.rShaft, postKwLen, g.kwEnd, steelMat);
+
+      // 8. THREAD RELIEF / R5 FILLET NECK [x6 .. x7]
+      const rNeckThread = Math.max(3, g.rThreadMinor - 0.65);
+      const filStep = Math.min(params.lUndercut * 0.42, params.rFillet * 0.35);
+      const midNeckLen = Math.max(0.1, params.lUndercut - filStep * 2);
+      // Left R5 shoulder transition (from rShaft * 0.94 down to rNeckThread)
+      addXCylinder(g.rShaft * 0.94, rNeckThread, filStep, g.x6, steelMat);
+      // Center undercut groove
+      addXCylinder(rNeckThread, rNeckThread, midNeckLen, g.x6 + filStep, darkRecessMat);
+      // Right R5 fillet flare up to thread major radius
+      addXCylinder(rNeckThread, g.rThreadMajor, filStep, g.x7 - filStep, steelMat);
+
+      // 9. M20x1.5 THREADED END [x7 .. x8]
+      const threadMainLen = Math.max(1, params.lThread - g.chamferThread);
+      // Core cylinder at minor diameter
+      addXCylinder(g.rThreadMinor, g.rThreadMinor, threadMainLen, g.x7, threadMat, 56);
+      // Chamfered tip cone (from rThreadMajor on left down to rThreadMinor * 0.88 on right tip)
+      addXCylinder(g.rThreadMajor, g.rThreadMinor * 0.88, g.chamferThread, g.x7 + threadMainLen, threadMat, 56);
+
+      // Pitched V-thread ridges along the M20x1.5 cylinder
+      const pitch = Math.max(0.6, params.mThreadPitch);
+      const numRings = Math.max(3, Math.floor(threadMainLen / pitch));
+      const threadDepth = Math.max(0.35, g.rThreadMajor - g.rThreadMinor);
+      const ringGeo = new THREE.TorusGeometry(g.rThreadMinor + threadDepth * 0.45, threadDepth * 0.55, 10, 56);
+      ringGeo.rotateY(Math.PI / 2);
+
+      for (let i = 0; i < numRings; i++) {
+        const rx = g.x7 + (i + 0.5) * (threadMainLen / numRings) - centerOffset;
+        const rMesh = new THREE.Mesh(ringGeo, threadMat);
+        rMesh.position.set(rx, 0, 0);
+        rMesh.rotation.z = 0.05;
+        shaftGroup.add(rMesh);
+      }
+
+      // Update estimated steel mass readout (density 7.85 g/cm³)
+      const volMm3 =
+        Math.PI * g.rSpline * g.rSpline * params.lSpline * 0.88 +
+        Math.PI * g.rNeck1 * g.rNeck1 * params.lNeck1 +
+        Math.PI * g.rStep2 * g.rStep2 * params.lStep2 +
+        Math.PI * g.rFlange * g.rFlange * (params.lFlange + params.lTaper * 0.75) +
+        Math.PI * g.rShaft * g.rShaft * params.lShaft +
+        Math.PI * g.rThreadMajor * g.rThreadMajor * params.lThread;
+      const massKg = (volMm3 / 1000) * 0.00785;
+      document.getElementById('live-mass-readout').textContent = `EST. MASS: ${massKg.toFixed(2)} kg`;
+    }
+
+    function animate3D() {
+      requestAnimationFrame(animate3D);
+      if (autoSpin && shaftGroup) {
+        // Smooth 360-degree continuous spin around vertical & slight sculptural tilt
+        shaftGroup.rotation.y += 0.011;
+        shaftGroup.rotation.x = Math.sin(shaftGroup.rotation.y * 0.5) * 0.14;
+      }
+      if (controls) controls.update();
+      if (renderer && scene && camera) renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      if (!renderer || !camera) return;
+      const w = threeContainer.clientWidth;
+      const h = threeContainer.clientHeight;
+      if (w > 0 && h > 0) {
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+    });
+
+    /*************************************************************************
+     * 7. AUTOCAD ASCII DXF EXPORTER (REAL DOWNLOADABLE .DXF CAD FILE)
+     *************************************************************************/
+    function generateDXFContent() {
+      const g = computeShaftGeometry(params);
+      const lines = [];
+
+      const add = (code, val) => {
+        lines.push(String(code));
+        lines.push(String(val));
+      };
+
+      // DXF Header
+      add(0, 'SECTION');
+      add(2, 'HEADER');
+      add(9, '$ACADVER');
+      add(1, 'AC1009'); // AutoCAD R12 universal compatibility
+      add(9, '$INSUNITS');
+      add(70, 4); // Millimeters
+      add(0, 'ENDSEC');
+
+      // Tables (Layers)
+      add(0, 'SECTION');
+      add(2, 'TABLES');
+      add(0, 'TABLE');
+      add(2, 'LAYER');
+      add(70, 4);
+
+      const layers = [
+        { name: 'GEOMETRY', color: 7 },
+        { name: 'CENTERLINE', color: 1 },
+        { name: 'THREADS', color: 3 },
+        { name: 'DIMENSIONS', color: 4 }
+      ];
+      layers.forEach(l => {
+        add(0, 'LAYER');
+        add(2, l.name);
+        add(70, 0);
+        add(62, l.color);
+        add(6, 'CONTINUOUS');
+      });
+      add(0, 'ENDTAB');
+      add(0, 'ENDSEC');
+
+      // Entities Section
+      add(0, 'SECTION');
+      add(2, 'ENTITIES');
+
+      function dxfLine(layer, x1, y1, x2, y2) {
+        add(0, 'LINE');
+        add(8, layer);
+        add(10, x1.toFixed(4));
+        add(20, y1.toFixed(4));
+        add(30, '0.0');
+        add(11, x2.toFixed(4));
+        add(21, y2.toFixed(4));
+        add(31, '0.0');
+      }
+
+      function dxfArc(layer, cx, cy, r, startDeg, endDeg) {
+        add(0, 'ARC');
+        add(8, layer);
+        add(10, cx.toFixed(4));
+        add(20, cy.toFixed(4));
+        add(30, '0.0');
+        add(40, r.toFixed(4));
+        add(50, startDeg.toFixed(4));
+        add(51, endDeg.toFixed(4));
+      }
+
+      function dxfText(layer, x, y, height, text, rotDeg = 0) {
+        add(0, 'TEXT');
+        add(8, layer);
+        add(10, x.toFixed(4));
+        add(20, y.toFixed(4));
+        add(30, '0.0');
+        add(40, height.toFixed(2));
+        add(1, text);
+        if (rotDeg !== 0) {
+          add(50, rotDeg.toFixed(2));
+        }
+      }
+
+      // 1. Centerline
+      dxfLine('CENTERLINE', -10, 0, g.x8 + 10, 0);
+
+      // 2. Top & Bottom Symmetric Shaft Profile
+      const xSpChamf = g.x0 + g.chamferSpline;
+      const rNeckThread = Math.max(3, g.rThreadMinor - 0.6);
+      const xThChamf = g.x8 - g.chamferThread;
+
+      [1, -1].forEach(sign => {
+        // Spline chamfer & outer edge
+        dxfLine('GEOMETRY', g.x0, sign * g.rSplineRoot, xSpChamf, sign * g.rSpline);
+        dxfLine('GEOMETRY', xSpChamf, sign * g.rSpline, g.x1, sign * g.rSpline);
+        dxfLine('GEOMETRY', g.x1, sign * g.rSpline, g.x1, sign * g.rNeck1);
+        // Neck 1
+        dxfLine('GEOMETRY', g.x1, sign * g.rNeck1, g.x2, sign * g.rNeck1);
+        dxfLine('GEOMETRY', g.x2, sign * g.rNeck1, g.x2, sign * g.rStep2);
+        // Step 2
+        dxfLine('GEOMETRY', g.x2, sign * g.rStep2, g.x3, sign * g.rStep2);
+        // Conical transition & Flange
+        dxfLine('GEOMETRY', g.x3, sign * g.rStep2, g.x4, sign * g.rFlange);
+        dxfLine('GEOMETRY', g.x4, sign * g.rFlange, g.x5, sign * g.rFlange);
+        dxfLine('GEOMETRY', g.x5, sign * g.rFlange, g.x5, sign * g.rShaft);
+        // Main Ø30 shaft
+        dxfLine('GEOMETRY', g.x5, sign * g.rShaft, g.x6, sign * g.rShaft);
+        dxfLine('GEOMETRY', g.x6, sign * g.rShaft, g.x6, sign * rNeckThread);
+        // Thread relief
+        dxfLine('GEOMETRY', g.x6, sign * rNeckThread, g.x7, sign * rNeckThread);
+        dxfLine('GEOMETRY', g.x7, sign * rNeckThread, g.x7, sign * g.rThreadMajor);
+        // Thread outer & chamfer
+        dxfLine('THREADS', g.x7, sign * g.rThreadMajor, xThChamf, sign * g.rThreadMajor);
+        dxfLine('THREADS', xThChamf, sign * g.rThreadMajor, g.x8, sign * g.rThreadMinor);
+        dxfLine('THREADS', g.x7, sign * g.rThreadMinor, xThChamf, sign * g.rThreadMinor);
+      });
+
+      // Vertical end & step lines
+      dxfLine('GEOMETRY', g.x0, -g.rSplineRoot, g.x0, g.rSplineRoot);
+      dxfLine('GEOMETRY', xSpChamf, -g.rSpline, xSpChamf, g.rSpline);
+      dxfLine('GEOMETRY', g.x1, -g.rSpline, g.x1, g.rSpline);
+      dxfLine('GEOMETRY', g.x2, -g.rStep2, g.x2, g.rStep2);
+      dxfLine('GEOMETRY', g.x4, -g.rFlange, g.x4, g.rFlange);
+      dxfLine('GEOMETRY', g.x5, -g.rFlange, g.x5, g.rFlange);
+      dxfLine('GEOMETRY', g.x6, -g.rShaft, g.x6, g.rShaft);
+      dxfLine('THREADS', xThChamf, -g.rThreadMajor, xThChamf, g.rThreadMajor);
+      dxfLine('THREADS', g.x8, -g.rThreadMinor, g.x8, g.rThreadMinor);
+
+      // Longitudinal spline lines
+      for (let i = 1; i < 10; i++) {
+        const theta = -Math.PI / 2 + (Math.PI * i) / 10;
+        const yOff = Math.sin(theta) * g.rSpline;
+        dxfLine('GEOMETRY', xSpChamf, yOff, g.x1, yOff);
+      }
+
+      // Keyway slot on main shaft
+      const kwR = g.kwWidth / 2;
+      const kwLeftC = g.kwStart + kwR;
+      const kwRightC = g.kwEnd - kwR;
+      dxfLine('GEOMETRY', kwLeftC, kwR, kwRightC, kwR);
+      dxfLine('GEOMETRY', kwLeftC, -kwR, kwRightC, -kwR);
+      dxfArc('GEOMETRY', kwLeftC, 0, kwR, 90, 270);
+      dxfArc('GEOMETRY', kwRightC, 0, kwR, 270, 90);
+
+      // Dimension Text Annotations in DXF
+      dxfText('DIMENSIONS', -14, 0, 3.2, `%%c${params.dFlange}`, 90);
+      dxfText('DIMENSIONS', -7, 0, 3.2, `%%c${params.dSpline}`, 90);
+      dxfText('DIMENSIONS', g.x5 + 5, 0, 3.0, `%%c${params.dShaft}`, 90);
+      dxfText('DIMENSIONS', g.x1 / 2 - 4, -g.rFlange - 10, 3.0, `${params.lSpline}%%p0.2`);
+      dxfText('DIMENSIONS', (g.x1 + g.x2) / 2 - 2, -g.rFlange - 10, 3.0, `${params.lNeck1}`);
+      dxfText('DIMENSIONS', (g.x2 + g.x3) / 2 - 2, -g.rFlange - 10, 3.0, `${params.lStep2}`);
+      dxfText('DIMENSIONS', (g.x3 + g.x4) / 2 - 1, -g.rFlange - 10, 3.0, `${params.lTaper}`);
+      dxfText('DIMENSIONS', (g.x4 + g.x5) / 2 - 1, -g.rFlange - 10, 3.0, `${params.lFlange}`);
+      dxfText('DIMENSIONS', (g.x5 + g.x6) / 2 - 2, -g.rFlange - 10, 3.0, `${params.lShaft}`);
+      dxfText('DIMENSIONS', (g.x6 + g.x7) / 2 - 1, -g.rFlange - 10, 3.0, `${params.lUndercut}`);
+      dxfText('DIMENSIONS', (g.x7 + g.x8) / 2 - 2, -g.rFlange - 10, 3.0, `${params.lThread}`);
+      dxfText('DIMENSIONS', g.x8 / 2 - 6, -g.rFlange - 18, 3.5, `${params.lTotal}%%p1`);
+      dxfText('DIMENSIONS', g.kwStart, g.rFlange + 6, 3.2, `${params.lKeyway}%%p0.02`);
+      dxfText('DIMENSIONS', g.x7 + 2, g.rThreadMajor + 6, 3.2, `M${params.mThreadDia}x${params.mThreadPitch}`);
+      dxfText('DIMENSIONS', g.x7 - 2, g.rShaft + 5, 2.8, `R${params.rFillet}`);
+
+      add(0, 'ENDSEC');
+      add(0, 'EOF');
+
+      return lines.join('\r\n');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.style.opacity = '1';
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => {
+        toast.style.opacity = '0';
+      }, 2400);
+    }
+
+    /*************************************************************************
+     * 8. TOOLBAR & CONTROL EVENT LISTENERS
+     *************************************************************************/
+    // Button 1: Export DXF
+    document.getElementById('btn-export-dxf').addEventListener('click', () => {
+      try {
+        const dxfStr = generateDXFContent();
+        const blob = new Blob([dxfStr], { type: 'application/dxf' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `splined_shaft_${params.lTotal}mm_M${params.mThreadDia}.dxf`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Exported Parametric 2D DXF File');
+      } catch (err) {
+        showToast('DXF Export Error');
+      }
+    });
+
+    // Button 2: Show / Hide Dimensions
+    document.getElementById('btn-toggle-dims').addEventListener('click', () => {
+      showDimensions = !showDimensions;
+      const lbl = document.getElementById('lbl-toggle-dims');
+      const eyeOpen = document.getElementById('icon-eye-open');
+      const eyeClosed = document.getElementById('icon-eye-closed');
+      if (showDimensions) {
+        lbl.textContent = 'Hide Dimensions';
+        eyeOpen.classList.remove('hidden');
+        eyeClosed.classList.add('hidden');
+      } else {
+        lbl.textContent = 'Show Dimensions';
+        eyeOpen.classList.add('hidden');
+        eyeClosed.classList.remove('hidden');
+      }
+      render2DCAD();
+    });
+
+    // Button 3: Single Button to cycle Pastel Yellow -> Blue -> Dark Black
+    document.getElementById('btn-cycle-bg').addEventListener('click', () => {
+      currentThemeIdx = (currentThemeIdx + 1) % THEMES.length;
+      const theme = THEMES[currentThemeIdx];
+      document.body.className = `min-h-screen flex flex-col select-none ${theme.className}`;
+      document.getElementById('bg-swatch').style.backgroundColor = theme.swatch;
+      document.getElementById('lbl-cycle-bg').textContent = `BG: ${theme.name}`;
+
+      if (scene) {
+        scene.background = new THREE.Color(theme.threeBg);
+      }
+      render2DCAD();
+    });
+
+    // Reset Parameters to Drawing Defaults
+    document.getElementById('btn-reset-params').addEventListener('click', () => {
+      params = { ...DEFAULT_PARAMS };
+      buildParameterInputs();
+      render2DCAD();
+      rebuild3DShaft();
+      showToast('Parameters Reset to Drawing Defaults');
+    });
+
+    // 3D Auto-Spin Toggle & Camera Reset
+    document.getElementById('btn-toggle-spin').addEventListener('click', (e) => {
+      autoSpin = !autoSpin;
+      e.target.textContent = autoSpin ? 'Auto-Spin: ON' : 'Auto-Spin: OFF';
+    });
+
+    document.getElementById('btn-reset-cam').addEventListener('click', () => {
+      if (camera && controls) {
+        camera.position.set(-95, 58, 125);
+        controls.target.set(0, 0, 0);
+        controls.update();
+      }
+    });
+
+    // Initialize everything on window load
+    window.addEventListener('load', () => {
+      buildParameterInputs();
+      render2DCAD();
+      init3D();
+    });
+  </script>
+</body>
+</html>
